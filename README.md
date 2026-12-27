@@ -1,19 +1,17 @@
-# workclock-php
+# workclock for PHP
 
 PHP binding for [workclock](https://github.com/Karthik-beta/workclock),
 business-time arithmetic over working hours, breaks, holidays and time zones.
 It calls the workclock
-[C ABI](https://github.com/Karthik-beta/workclock/blob/v0.5.0-rc.2/spec/contract-v1.md)
+[C ABI](https://github.com/Karthik-beta/workclock/blob/v0.5.0/spec/contract-v1.md)
 through PHP's FFI and has no other runtime dependency.
-
-## Install
 
 **Not released yet.** The package is not on Packagist and this repository
 holds no native library, so build one from the workclock repository and point
-`WORKCLOCK_LIBRARY` at it:
+`WORKCLOCK_LIBRARY` at it by its absolute path:
 
 ```sh
-git clone --branch v0.5.0-rc.2 https://github.com/Karthik-beta/workclock
+git clone --branch v0.5.0 https://github.com/Karthik-beta/workclock
 cargo build --manifest-path workclock/Cargo.toml -p workclock-ffi --locked --release
 export WORKCLOCK_LIBRARY="$PWD/workclock/target/release/libworkclock_ffi.so" # .dylib on macOS, workclock_ffi.dll on Windows
 ```
@@ -31,7 +29,7 @@ $due = $schedule->add(new DateTimeImmutable(), 4 * 3600);
 ```
 
 Schedules are built from
-[schedule format v1](https://github.com/Karthik-beta/workclock/blob/v0.5.0-rc.2/spec/schedule-v1.md)
+[schedule format v1](https://github.com/Karthik-beta/workclock/blob/v0.5.0/spec/schedule-v1.md)
 documents, including combined schedules. `Workclock\HolidayRules::expand`
 takes one recurring holiday group. Errors are subclasses of
 `Workclock\Exception\WorkclockException`, one for each ABI error code, and a
@@ -54,7 +52,9 @@ closed one throws a `LogicException`.
 ## Platforms and FFI
 
 PHP 8.3 or later with `ext-ffi`. The library is the file named by
-`WORKCLOCK_LIBRARY`, else `lib/<target>/` in this package:
+`WORKCLOCK_LIBRARY`, which must be an absolute path, else `lib/<target>/` in
+this package. Neither the current directory nor the system's search path is
+used, and the library's ABI version is checked before the first call.
 
 | Platform | Target | Needs |
 | --- | --- | --- |
@@ -81,3 +81,8 @@ php tests/test.php build/workclock-conformance.jsonl build/php.jsonl
 python3 workclock/tests/fixtures/conformance.py check \
   build/workclock-conformance.jsonl build/php.jsonl
 ```
+
+## Package
+
+A release is a tag on this repository, which Packagist reads. The tagged commit
+has to contain the four libraries under `lib/<target>/`, which no commit does yet.
