@@ -97,44 +97,50 @@ function errorMapping(): void
     throws(OutOfRange::class, 'input range', fn () => $office->isWorking(at('2000-01-01')->setDate(10000, 1, 1)));
     $early = at('2000-01-01')->setDate(-10000, 1, 1);
     throws(OutOfRange::class, 'instant before the first', fn () => $office->isWorking($early));
-    throws(OutOfRange::class, 'date before -9999', fn () => $office->isBusinessDay($early));
+    throws(InvalidValue::class, 'date before -9999', fn () => $office->isBusinessDay('-010000-01-01'));
+    throws(InvalidValue::class, 'unpadded date', fn () => $office->isBusinessDay('2026-1-5'));
+    throws(InvalidValue::class, 'impossible date', fn () => $office->hoursOn('2026-02-30'));
+    throws(TypeError::class, 'instant as a date', fn () => $office->isBusinessDay(at('2026-01-05')));
     throws(InvalidValue::class, 'cutoff', fn () => $office->businessDateOf(at('2026-01-05'), "\xff"));
 
     throws(InvalidHolidayRule::class, 'month 13', fn () => HolidayRules::expand(
         '{"years":[2026,2026],"holidays":[{"type":"fixed","month":13,"day":1}]}',
     ));
     $dates = HolidayRules::expand('{"years":[-1,-1],"holidays":[{"type":"fixed","month":1,"day":1}]}');
-    check(count($dates) === 1 && $dates[0]->format('Y-m-d') === '-0001-01-01', 'negative year');
+    check($dates === ['-000001-01-01'], 'negative year');
+    $dates = HolidayRules::expand('{"years":[2026,2028],"holidays":[{"type":"fixed","month":1,"day":1}]}');
+    check($dates === ['2026-01-01', '2027-01-01', '2028-01-01'], 'years is an inclusive range');
 
     $node = json_encode(json_decode(OFFICE)->schedule);
     $combined = Schedule::fromJson(
         '{"spec":1,"schedule":{"type":"combined","op":"union","left":' . $node . ',"right":' . $node . '}}',
     );
-    throws(UnsupportedOperation::class, 'combined', fn () => $combined->hoursOn(at('2026-01-05')));
+    throws(UnsupportedOperation::class, 'combined', fn () => $combined->hoursOn('2026-01-05'));
 }
 
 function precision(): void
 {
     $office = Schedule::fromJson(OFFICE);
     $monday = at('2026-01-05 09:00');
-    throws(InvalidArgumentException::class, 'fraction of a second', fn () => $office->add($monday, 1.5));
-    throws(InvalidArgumentException::class, 'fraction of a day', fn () => $office->addBusinessDays($monday, 1.5));
+    throws(InvalidValue::class, 'fraction of a second', fn () => $office->add($monday, 1.5));
+    throws(InvalidValue::class, 'fraction of a second back', fn () => $office->sub($monday, 1.5));
+    throws(InvalidValue::class, 'fraction of a day', fn () => $office->addBusinessDays('2026-01-05', 1.5));
+    check(!$office->isWorking(at('9999-12-30 22:00:00.5')), 'fraction of the last second');
+    throws(OutOfRange::class, 'after the last instant', fn () => $office->isWorking(at('9999-12-30 22:00:01')));
     check($office->between($monday, at('2026-01-05 09:00:01.5')) === 1, 'between truncates');
     $microsecond = at('2026-01-05 09:00:00.000001');
     check($office->add($microsecond, 0)->format('u') === '000001', 'microsecond round trip');
 
     $status = $office->status(new DateTime('2026-01-05T10:00:00+01:00'));
-    check($status->open && $status->opensAt === null, 'open status');
+    check($status->isOpen && $status->opensAt === null, 'open status');
     check(stamp($status->closesAt) === '2026-01-05T17:00:00.000Z', 'offset input');
     $status = $office->status(at('2026-01-05 08:00'));
-    check(!$status->open && $status->closesAt === null, 'closed status');
+    check(!$status->isOpen && $status->closesAt === null, 'closed status');
     check(stamp($status->opensAt) === '2026-01-05T09:00:00.000Z', 'opens at');
 
-    // Friday 23:00 at -05:00 is Saturday in UTC, but the argument's own date counts.
-    $friday = new DateTimeImmutable('2026-01-09T23:00:00-05:00');
-    check($office->isBusinessDay($friday), 'date in its own zone');
-    $moved = $office->addBusinessDays(at('2026-01-10'), 0, Roll::Preceding);
-    check($moved->format('Y-m-d H:i P') === '2026-01-09 00:00 +00:00', 'returned date');
+    $moved = $office->addBusinessDays('2026-01-10', 0, Roll::Preceding);
+    check($moved === '2026-01-09' && $office->isBusinessDay($moved), 'returned date');
+    check($office->businessDateOf($monday) === '2026-01-05', 'business date');
 
     $nano = Schedule::fromJson(str_replace('09:00', '09:00:00.000000001', OFFICE));
     throws(OutOfRange::class, '1 ns result', fn () => $nano->nextPeriod(at('2026-01-05')));
@@ -208,7 +214,7 @@ function runCase(stdClass $record): array
     if ($record->schedule === null) {
         $dates = HolidayRules::expand(json_encode($input, JSON_THROW_ON_ERROR, 4096));
 
-        return ['dates' => array_map(fn ($date) => $date->format('Y-m-d'), $dates)];
+        return ['dates' => $dates];
     }
 
     $t = fn () => at($input->t);
@@ -227,9 +233,9 @@ function runCase(stdClass $record): array
             return ['working' => $schedule->isWorking($t())];
         case 'status':
             $status = $schedule->status($t());
-            $change = $status->open ? $status->closesAt : $status->opensAt;
+            $change = $status->isOpen ? $status->closesAt : $status->opensAt;
 
-            return ['status' => ['change' => stamp($change), 'is_open' => $status->open]];
+            return ['status' => ['change' => stamp($change), 'is_open' => $status->isOpen]];
         case 'next_period':
             return ['period' => $span($schedule->nextPeriod($t()))];
         case 'previous_period':
@@ -241,17 +247,17 @@ function runCase(stdClass $record): array
         case 'periods':
             return ['periods' => array_map($span, $schedule->periods(at($input->a), at($input->b)))];
         case 'hours_on':
-            return ['periods' => array_map($span, $schedule->hoursOn(at($input->date)))];
+            return ['periods' => array_map($span, $schedule->hoursOn($input->date))];
         case 'is_business_day':
-            return ['business_day' => $schedule->isBusinessDay(at($input->date))];
+            return ['business_day' => $schedule->isBusinessDay($input->date)];
         case 'business_days':
-            return ['count' => $schedule->businessDays(at($input->a), at($input->b))];
+            return ['count' => $schedule->businessDays($input->a, $input->b)];
         case 'add_business_days':
             $roll = Roll::from($input->roll ?? 'following');
 
-            return ['date' => $schedule->addBusinessDays(at($input->date), $input->n, $roll)->format('Y-m-d')];
+            return ['date' => $schedule->addBusinessDays($input->date, $input->n, $roll)];
         case 'business_date_of':
-            return ['date' => $schedule->businessDateOf($t(), $input->cutoff ?? null)->format('Y-m-d')];
+            return ['date' => $schedule->businessDateOf($t(), $input->cutoff ?? null)];
         default:
             throw new UnexpectedValueException("unknown operation $op");
     }

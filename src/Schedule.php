@@ -14,9 +14,9 @@ use FFI\CData;
 /**
  * A schedule built from a schedule-v1 document. It is immutable.
  *
- * Returned instants are in UTC and returned dates are midnight UTC. Date
- * arguments mean their calendar date in their own time zone. Day-based
- * operations need a rule schedule.
+ * Returned instants are in UTC. Calendar dates, both arguments and results, are
+ * "YYYY-MM-DD" strings ("-YYYYYY-MM-DD" before year 0), so no time zone can
+ * change the day. Day-based operations need a rule schedule.
  */
 final class Schedule
 {
@@ -54,11 +54,16 @@ final class Schedule
         return $this->call('between', ['a' => Wire::instant($a), 'b' => Wire::instant($b)], 'seconds');
     }
 
+    /**
+     * Moves t forward by whole seconds of working time. A float throws
+     * InvalidValue: fractions of a second are not supported yet.
+     */
     public function add(DateTimeInterface $t, int|float $seconds): DateTimeImmutable
     {
         return $this->shift('add', $t, $seconds);
     }
 
+    /** Like add, moving back. */
     public function sub(DateTimeInterface $t, int|float $seconds): DateTimeImmutable
     {
         return $this->shift('sub', $t, $seconds);
@@ -109,47 +114,41 @@ final class Schedule
     }
 
     /** @return list<array{DateTimeImmutable, DateTimeImmutable}> */
-    public function hoursOn(DateTimeInterface $date): array
+    public function hoursOn(string $date): array
     {
-        return array_map(Wire::period(...), $this->call('hours_on', self::on($date), 'periods'));
+        return array_map(Wire::period(...), $this->call('hours_on', ['date' => $date], 'periods'));
     }
 
-    public function isBusinessDay(DateTimeInterface $date): bool
+    public function isBusinessDay(string $date): bool
     {
-        return $this->call('is_business_day', self::on($date), 'business_day');
+        return $this->call('is_business_day', ['date' => $date], 'business_day');
     }
 
-    public function businessDays(DateTimeInterface $a, DateTimeInterface $b): int
+    public function businessDays(string $a, string $b): int
     {
-        return $this->call('business_days', ['a' => Wire::date($a), 'b' => Wire::date($b)], 'count');
+        return $this->call('business_days', ['a' => $a, 'b' => $b], 'count');
     }
 
     public function addBusinessDays(
-        DateTimeInterface $date,
+        string $date,
         int|float $n,
         Roll $roll = Roll::Following,
-    ): DateTimeImmutable {
-        $input = ['date' => Wire::date($date), 'n' => Wire::integer($n), 'roll' => $roll->value];
+    ): string {
+        $input = ['date' => $date, 'n' => Wire::integer($n), 'roll' => $roll->value];
 
-        return Wire::parseDate($this->call('add_business_days', $input, 'date'));
+        return $this->call('add_business_days', $input, 'date');
     }
 
     /** cutoff is an "HH:MM[:SS]" string or null. */
-    public function businessDateOf(DateTimeInterface $t, ?string $cutoff = null): DateTimeImmutable
+    public function businessDateOf(DateTimeInterface $t, ?string $cutoff = null): string
     {
-        return Wire::parseDate($this->call('business_date_of', self::at($t) + ['cutoff' => $cutoff], 'date'));
+        return $this->call('business_date_of', self::at($t) + ['cutoff' => $cutoff], 'date');
     }
 
     /** @return array{t: string} */
     private static function at(DateTimeInterface $t): array
     {
         return ['t' => Wire::instant($t)];
-    }
-
-    /** @return array{date: string} */
-    private static function on(DateTimeInterface $date): array
-    {
-        return ['date' => Wire::date($date)];
     }
 
     private function shift(string $op, DateTimeInterface $t, int|float $seconds): DateTimeImmutable

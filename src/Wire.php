@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Workclock\Exception\InternalError;
+use Workclock\Exception\InvalidValue;
 use Workclock\Exception\OutOfRange;
 
 /**
@@ -20,32 +21,27 @@ use Workclock\Exception\OutOfRange;
  */
 final class Wire
 {
-    private const LAST_INSTANT = '9999-12-30T22:00:00Z';
+    // The engine's first and last seconds, fractions of the last one included.
+    private const FIRST_SECOND = -377705023201;
+    private const LAST_SECOND = 253402207200;
     private const INSTANT = '/\A(-?\d+)-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?Z\z/';
-    private const DATE = '/\A(-?\d+)-(\d\d)-(\d\d)\z/';
 
     public static function instant(DateTimeInterface $time): string
     {
         $utc = DateTimeImmutable::createFromInterface($time)->setTimezone(new DateTimeZone('UTC'));
-        $first = self::midnight(-9999, 1, 2)->setTime(1, 59, 59);
-        if ($utc < $first || $utc > new DateTimeImmutable(self::LAST_INSTANT)) {
+        $second = $utc->getTimestamp();
+        if ($second < self::FIRST_SECOND || $second > self::LAST_SECOND) {
             throw new OutOfRange("workclock: {$utc->format('Y-m-d\TH:i:s\Z')} is not a supported instant");
         }
 
         return self::year($utc) . $utc->format('-m-d\TH:i:s.u\Z');
     }
 
-    /** The calendar date of the value in its own time zone. */
-    public static function date(DateTimeInterface $date): string
-    {
-        return self::year($date) . $date->format('-m-d');
-    }
-
     public static function integer(int|float $value): int
     {
         // int parameters would let PHP truncate a float in callers without strict_types.
         if (!is_int($value)) {
-            throw new \InvalidArgumentException("expected an integer, got $value");
+            throw new InvalidValue("workclock: expected a whole number, got $value");
         }
 
         return $value;
@@ -67,15 +63,6 @@ final class Wire
             (int) $match[6],
             (int) str_pad(substr($fraction, 0, 6), 6, '0'),
         );
-    }
-
-    public static function parseDate(string $text): DateTimeImmutable
-    {
-        if (preg_match(self::DATE, $text, $match) !== 1) {
-            throw new InternalError();
-        }
-
-        return self::midnight((int) $match[1], (int) $match[2], (int) $match[3]);
     }
 
     public static function change(?string $text): ?DateTimeImmutable
@@ -100,9 +87,6 @@ final class Wire
     private static function year(DateTimeInterface $value): string
     {
         $year = (int) $value->format('Y');
-        if ($year < -9999 || $year > 9999) {
-            throw new OutOfRange("workclock: year $year is outside -9999 to 9999");
-        }
 
         return $year < 0 ? sprintf('-%06d', -$year) : sprintf('%04d', $year);
     }
