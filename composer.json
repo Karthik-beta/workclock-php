@@ -1,0 +1,21 @@
+{
+    "name": "karthik-beta/workclock",
+    "description": "Business-time arithmetic over working hours, breaks, holidays and time zones, through the workclock C ABI",
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Karthik P"
+        }
+    ],
+    "require": {
+        "php": ">=8.3",
+        "ext-ffi": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Workclock\\": "src/"
+        }
+    }
+}

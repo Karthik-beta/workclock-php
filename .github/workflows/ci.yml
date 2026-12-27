@@ -1,0 +1,94 @@
+# SPDX-FileCopyrightText: 2026 Karthik P
+# SPDX-License-Identifier: MIT
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, php: "8.3", target: x86_64-unknown-linux-gnu, library: libworkclock_ffi.so }
+          - { os: ubuntu-latest, php: "8.6", target: x86_64-unknown-linux-gnu, library: libworkclock_ffi.so }
+          - { os: ubuntu-24.04-arm, php: "8.3", target: aarch64-unknown-linux-gnu, library: libworkclock_ffi.so }
+          - { os: ubuntu-24.04-arm, php: "8.6", target: aarch64-unknown-linux-gnu, library: libworkclock_ffi.so }
+          - { os: macos-latest, php: "8.6", target: aarch64-apple-darwin, library: libworkclock_ffi.dylib }
+          - { os: windows-latest, php: "8.6", target: x86_64-pc-windows-msvc, library: workclock_ffi.dll }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Karthik-beta/workclock
+          ref: 810ce14bb2f7a8127cdd7551b0912ec14feb69a4 # v0.5.0-rc.2
+          path: workclock
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: workclock
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ffi
+          coverage: none
+      - run: composer validate --strict
+      - run: composer install --no-interaction --no-progress
+      - name: Build the native library
+        working-directory: workclock
+        run: cargo build -p workclock-ffi --locked
+      - name: Place the library where a release puts it
+        env:
+          TARGET: ${{ matrix.target }}
+          LIBRARY: ${{ matrix.library }}
+        run: |
+          mkdir -p "lib/$TARGET"
+          cp "workclock/target/debug/$LIBRARY" "lib/$TARGET/"
+      - name: Test and replay the shared fixture and generated cases
+        env:
+          CONFORMANCE_COUNT: "10000"
+          CONFORMANCE_SEED: ${{ github.run_id }}
+        run: |
+          python="$(command -v python3 || command -v python)"
+          directory="$RUNNER_TEMP/conformance"
+          fixed="$directory/workclock-conformance.jsonl"
+          generated="$directory/generated.jsonl"
+          "$python" workclock/tests/fixtures/conformance.py flatten "$directory"
+          (cd workclock && CONFORMANCE_OUTPUT="$generated" \
+            cargo test -p workclock --locked --test conformance generate -- --ignored --exact --nocapture)
+          php tests/test.php \
+            "$fixed" "$directory/fixed.php.jsonl" \
+            "$generated" "$directory/generated.php.jsonl"
+          "$python" workclock/tests/fixtures/conformance.py check "$fixed" "$directory/fixed.php.jsonl"
+          "$python" workclock/tests/fixtures/conformance.py check "$generated" "$directory/generated.php.jsonl" \
+            --count "$CONFORMANCE_COUNT"
+      - name: Reject another ABI version
+        if: runner.os == 'Linux'
+        run: |
+          echo 'unsigned workclock_abi_version(void) { return 2; }' | cc -shared -fPIC -x c - -o "$RUNNER_TEMP/abi2.so"
+          WORKCLOCK_LIBRARY="$RUNNER_TEMP/abi2.so" php tests/abi.php
