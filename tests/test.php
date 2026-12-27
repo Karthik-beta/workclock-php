@@ -10,6 +10,7 @@ use Workclock\Exception\InvalidHolidayRule;
 use Workclock\Exception\InvalidJson;
 use Workclock\Exception\InvalidValue;
 use Workclock\Exception\LimitExceeded;
+use Workclock\Exception\LoadError;
 use Workclock\Exception\NoWorkingTime;
 use Workclock\Exception\OutOfRange;
 use Workclock\Exception\UnknownZone;
@@ -94,6 +95,9 @@ function errorMapping(): void
     throws(LimitExceeded::class, 'period limit', fn () => $office->periods(at('2000-01-01'), at('2040-01-01')));
     throws(OutOfRange::class, 'engine range', fn () => $office->add(at('9999-12-30 16:00'), 7200));
     throws(OutOfRange::class, 'input range', fn () => $office->isWorking(at('2000-01-01')->setDate(10000, 1, 1)));
+    $early = at('2000-01-01')->setDate(-10000, 1, 1);
+    throws(OutOfRange::class, 'instant before the first', fn () => $office->isWorking($early));
+    throws(OutOfRange::class, 'date before -9999', fn () => $office->isBusinessDay($early));
     throws(InvalidValue::class, 'cutoff', fn () => $office->businessDateOf(at('2026-01-05'), "\xff"));
 
     throws(InvalidHolidayRule::class, 'month 13', fn () => HolidayRules::expand(
@@ -172,6 +176,24 @@ function lifetime(): void
     check($spy->freed === 2, 'failed build frees nothing');
 
     $property->setValue(null, $real);
+}
+
+function relativeLibrary(): void
+{
+    $property = new ReflectionProperty(Native::class, 'ffi');
+    $real = $property->getValue();
+    $previous = getenv('WORKCLOCK_LIBRARY');
+    $property->setValue(null, null);
+    putenv('WORKCLOCK_LIBRARY=libworkclock_ffi.so');
+    try {
+        Schedule::fromJson(OFFICE);
+        check(false, 'relative library: loaded');
+    } catch (LoadError $e) {
+        check(str_contains($e->getMessage(), 'absolute path'), "relative library: {$e->getMessage()}");
+    } finally {
+        putenv($previous === false ? 'WORKCLOCK_LIBRARY' : "WORKCLOCK_LIBRARY=$previous");
+        $property->setValue(null, $real);
+    }
 }
 
 /**
@@ -263,6 +285,7 @@ function replay(string $source, string $target): void
 errorMapping();
 precision();
 lifetime();
+relativeLibrary();
 foreach (array_chunk(array_slice($argv, 1), 2) as [$source, $target]) {
     replay($source, $target);
 }

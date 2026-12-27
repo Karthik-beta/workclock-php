@@ -27,8 +27,9 @@ final class Wire
     public static function instant(DateTimeInterface $time): string
     {
         $utc = DateTimeImmutable::createFromInterface($time)->setTimezone(new DateTimeZone('UTC'));
-        if ($utc > new DateTimeImmutable(self::LAST_INSTANT)) {
-            throw new OutOfRange("workclock: {$utc->format('Y-m-d\TH:i:s\Z')} is after the last supported instant");
+        $first = self::midnight(-9999, 1, 2)->setTime(1, 59, 59);
+        if ($utc < $first || $utc > new DateTimeImmutable(self::LAST_INSTANT)) {
+            throw new OutOfRange("workclock: {$utc->format('Y-m-d\TH:i:s\Z')} is not a supported instant");
         }
 
         return self::year($utc) . $utc->format('-m-d\TH:i:s.u\Z');
@@ -99,8 +100,8 @@ final class Wire
     private static function year(DateTimeInterface $value): string
     {
         $year = (int) $value->format('Y');
-        if ($year > 9999) {
-            throw new OutOfRange("workclock: year $year is after 9999");
+        if ($year < -9999 || $year > 9999) {
+            throw new OutOfRange("workclock: year $year is outside -9999 to 9999");
         }
 
         return $year < 0 ? sprintf('-%06d', -$year) : sprintf('%04d', $year);

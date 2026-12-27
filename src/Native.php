@@ -79,7 +79,13 @@ final class Native
 
     private static function load(): FFI
     {
-        $path = getenv('WORKCLOCK_LIBRARY') ?: self::packagedLibrary();
+        $override = getenv('WORKCLOCK_LIBRARY');
+        $path = $override ?: self::packagedLibrary();
+        // The system searches for a relative name, on Windows in the current directory too.
+        $absolute = PHP_OS_FAMILY === 'Windows' ? '~\A(?:[a-z]:[\\\\/]|\\\\\\\\)~i' : '~\A/~';
+        if ($override && preg_match($absolute, $override) !== 1) {
+            throw new LoadError("workclock: WORKCLOCK_LIBRARY must be an absolute path, not $override");
+        }
         try {
             // Declared alone so that another ABI is reported as such, not as a missing symbol.
             $version = FFI::cdef('uint32_t workclock_abi_version(void);', $path)->workclock_abi_version();
