@@ -239,10 +239,8 @@ function replay(string $source, string $target): void
 {
     $cases = 0;
     $transcript = fopen($target, 'wb');
-    foreach (new SplFileObject($source) as $line) {
-        if ($line === '') {
-            continue;
-        }
+    $stream = fopen($source, 'rb');
+    while (($line = fgets($stream)) !== false) {
         $record = json_decode($line, false, 4096, JSON_THROW_ON_ERROR);
         try {
             $result = runCase($record);
@@ -256,6 +254,7 @@ function replay(string $source, string $target): void
         fwrite($transcript, json_encode($row, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
         $cases++;
     }
+    fclose($stream);
     fclose($transcript);
     check($cases > 0, "$source: no cases");
     echo "Replayed $cases cases from $source.\n";
