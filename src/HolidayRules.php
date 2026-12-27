@@ -7,21 +7,22 @@ declare(strict_types=1);
 
 namespace Workclock;
 
-use DateTimeImmutable;
-
 /** Recurring holidays. */
 final class HolidayRules
 {
     /**
-     * Expands a schedule-v1 recurring holiday group into ascending dates at midnight UTC.
+     * Expands a schedule-v1 recurring holiday group into ascending "YYYY-MM-DD" dates.
      *
-     * @return list<DateTimeImmutable>
+     * The group's "years" is an inclusive [first, last] range, not a list of
+     * years: [2026, 2030] means five years, and one year is [2026, 2026].
+     *
+     * @return list<string>
      */
     public static function expand(string $groupJson): array
     {
         // The library rejects anything that is not exactly one group, so the text is embedded as is.
         $request = '{"op":"expand_holidays","input":' . $groupJson . '}';
 
-        return array_map(Wire::parseDate(...), Native::request(null, $request)['dates']);
+        return Native::request(null, $request)['dates'];
     }
 }

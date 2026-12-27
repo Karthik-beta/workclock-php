@@ -13,7 +13,7 @@ use DateTimeImmutable;
 final readonly class Status
 {
     public function __construct(
-        public bool $open,
+        public bool $isOpen,
         public ?DateTimeImmutable $closesAt,
         public ?DateTimeImmutable $opensAt,
     ) {

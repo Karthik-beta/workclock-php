@@ -31,22 +31,44 @@ $due = $schedule->add(new DateTimeImmutable(), 4 * 3600);
 Schedules are built from
 [schedule format v1](https://github.com/Karthik-beta/workclock/blob/v0.5.0/spec/schedule-v1.md)
 documents, including combined schedules. `Workclock\HolidayRules::expand`
-takes one recurring holiday group. Errors are subclasses of
+takes one recurring holiday group and returns its dates.
+
+**A group's `years` is an inclusive `[first, last]` range, not a list of
+years.** `"years":[2026,2030]` means 2026, 2027, 2028, 2029 and 2030, and a
+single year is `[2026,2026]`. The same holds for groups inside a schedule
+document. The Python and JavaScript packages' `expand` takes individual years.
+
+A `Schedule` is freed by `close()` or when its last reference goes.
+
+## Errors
+
+Errors from workclock are subclasses of
 `Workclock\Exception\WorkclockException`, one for each ABI error code, and a
-library that cannot be loaded throws `Workclock\Exception\LoadError`. A
-`Schedule` is freed by `close()` or when its last reference goes; using a
-closed one throws a `LogicException`.
+library that cannot be loaded throws `Workclock\Exception\LoadError`.
+
+- A value of the right type that cannot be used, such as a `float` amount, a
+  malformed or impossible date or a bad cutoff, throws `InvalidValue`.
+- An instant or a result outside the supported range throws `OutOfRange`.
+- `InvalidArgument` is the C library's `invalid_argument` code, about misuse of
+  the C call itself. It does not report bad values.
+- A value of the wrong type throws PHP's `TypeError`, and using a closed
+  `Schedule` throws a `LogicException`.
 
 ## Precision and range
 
 - Instants are `DateTimeInterface` values and results are `DateTimeImmutable`
   in UTC. A result finer than a microsecond, possible only when a schedule
   has such times, throws `OutOfRange` instead of being rounded.
-- A date argument means its calendar date in its own time zone. Returned
-  dates are midnight UTC.
-- Durations and day counts are whole numbers of seconds or days. A `float`
-  throws `InvalidArgumentException`.
-- `between` truncates toward zero to whole seconds.
+- The last instant is within the second `9999-12-30T22:00:00Z`, fractions
+  included.
+- Calendar dates, both arguments and results, are `YYYY-MM-DD` strings
+  (`-YYYYYY-MM-DD` before year 0). A `DateTimeInterface` is not accepted,
+  because its date depends on its time zone; write the choice out, as in
+  `$schedule->isBusinessDay($t->setTimezone($zone)->format('Y-m-d'))`.
+- Numeric amounts of time are in seconds, and day counts in days. Both are
+  whole numbers: a `float` throws `InvalidValue`. The pinned C library does not
+  support fractions of a second.
+- `between` returns whole seconds, truncated toward zero.
 - A cutoff is an `"HH:MM[:SS]"` string.
 
 ## Platforms and FFI
