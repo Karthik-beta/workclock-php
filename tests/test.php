@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 
+use Workclock\Duration;
 use Workclock\Exception\InternalError;
 use Workclock\Exception\InvalidHolidayRule;
 use Workclock\Exception\InvalidJson;
@@ -127,7 +128,16 @@ function precision(): void
     throws(InvalidValue::class, 'fraction of a day', fn () => $office->addBusinessDays('2026-01-05', 1.5));
     check(!$office->isWorking(at('9999-12-30 22:00:00.5')), 'fraction of the last second');
     throws(OutOfRange::class, 'after the last instant', fn () => $office->isWorking(at('9999-12-30 22:00:01')));
-    check($office->between($monday, at('2026-01-05 09:00:01.5')) === 1, 'between truncates');
+    $end = at('2026-01-05 09:00:01.5');
+    $duration = new Duration(1, 500_000_000);
+    check($office->between($monday, $end) == $duration, 'between keeps the fraction');
+    check($office->between($end, $monday) == new Duration(-1, -500_000_000), 'negative fraction');
+    check($office->add($monday, $duration) == $end, 'add a fraction');
+    check($office->sub($end, $duration) == $monday, 'subtract a fraction');
+    check($office->between($monday, at('2026-01-05 09:00:00.5')) == new Duration(0, 500_000_000), 'half a second');
+    throws(InvalidValue::class, 'opposite signs', fn () => $office->add($monday, new Duration(1, -1)));
+    throws(InvalidValue::class, 'too many nanoseconds', fn () => $office->add($monday, new Duration(0, 1_000_000_000)));
+    throws(InvalidValue::class, 'float seconds', fn () => new Duration(1.5));
     $microsecond = at('2026-01-05 09:00:00.000001');
     check($office->add($microsecond, 0)->format('u') === '000001', 'microsecond round trip');
 
@@ -224,11 +234,18 @@ function runCase(stdClass $record): array
         case 'build':
             return ['built' => true];
         case 'between':
-            return ['seconds' => $schedule->between(at($input->a), at($input->b))];
+            $duration = $schedule->between(at($input->a), at($input->b));
+            $fraction = $duration->nanoseconds === 0 ? [] : ['nanoseconds' => $duration->nanoseconds];
+
+            return $fraction + ['seconds' => $duration->seconds];
         case 'add':
-            return ['instant' => stamp($schedule->add($t(), $input->seconds))];
+            $amount = new Duration($input->seconds, $input->nanoseconds ?? 0);
+
+            return ['instant' => stamp($schedule->add($t(), $amount))];
         case 'sub':
-            return ['instant' => stamp($schedule->sub($t(), $input->seconds))];
+            $amount = new Duration($input->seconds, $input->nanoseconds ?? 0);
+
+            return ['instant' => stamp($schedule->sub($t(), $amount))];
         case 'is_working':
             return ['working' => $schedule->isWorking($t())];
         case 'status':

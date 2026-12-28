@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -27,12 +28,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, php: "8.3", target: x86_64-unknown-linux-gnu, library: libworkclock_ffi.so }
-          - { os: ubuntu-latest, php: "8.6", target: x86_64-unknown-linux-gnu, library: libworkclock_ffi.so }
-          - { os: ubuntu-24.04-arm, php: "8.3", target: aarch64-unknown-linux-gnu, library: libworkclock_ffi.so }
-          - { os: ubuntu-24.04-arm, php: "8.6", target: aarch64-unknown-linux-gnu, library: libworkclock_ffi.so }
-          - { os: macos-latest, php: "8.6", target: aarch64-apple-darwin, library: libworkclock_ffi.dylib }
-          - { os: windows-latest, php: "8.6", target: x86_64-pc-windows-msvc, library: workclock_ffi.dll }
+          - { os: ubuntu-latest, php: "8.3" }
+          - { os: ubuntu-latest, php: "8.6" }
+          - { os: ubuntu-24.04-arm, php: "8.3" }
+          - { os: ubuntu-24.04-arm, php: "8.6" }
+          - { os: macos-latest, php: "8.6" }
+          - { os: windows-latest, php: "8.6" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -42,7 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Karthik-beta/workclock
-          ref: 6e628aada9b07eb52e6ed04334460351326bbe07 # v0.5.0
+          ref: 668877f1ae40302ccff4bbe110eb86f94015e27f # v0.6.0
           path: workclock
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -59,16 +60,10 @@ jobs:
           coverage: none
       - run: composer validate --strict
       - run: composer install --no-interaction --no-progress
-      - name: Build the native library
-        working-directory: workclock
-        run: cargo build -p workclock-ffi --locked
-      - name: Place the library where a release puts it
-        env:
-          TARGET: ${{ matrix.target }}
-          LIBRARY: ${{ matrix.library }}
+      - name: Fetch the released libraries and compare them with any committed ones
         run: |
-          mkdir -p "lib/$TARGET"
-          cp "workclock/target/debug/$LIBRARY" "lib/$TARGET/"
+          sh scripts/fetch-library.sh
+          git diff --exit-code --stat
       - name: Test and replay the shared fixture and generated cases
         env:
           CONFORMANCE_COUNT: "10000"

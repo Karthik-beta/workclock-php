@@ -2,3 +2,5 @@
 /composer.lock
 /workclock/
 /build/
+# Written by scripts/fetch-library.sh. The vendor workflow commits it with git add -f.
+/lib/
