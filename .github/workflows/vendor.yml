@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Karthik P
+# SPDX-License-Identifier: MIT
+name: Vendor libraries
+
+# Opens a pull request with the libraries of the version in
+# scripts/fetch-library.sh, after checking their checksums and provenance.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_ATTESTATION: "1"
+        run: sh scripts/fetch-library.sh
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^version=//p' scripts/fetch-library.sh)"
+          branch="build/vendor-$version"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add -f -- lib
+          git commit -m "build: add the native libraries of workclock $version"
+          gh auth setup-git
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "build: add the native libraries of workclock $version" \
+            --body "Downloaded by the Vendor libraries workflow from the workclock v$version release, with checksums and provenance checked. GitHub starts no checks for a pull request opened by a workflow: close and reopen it to run CI."

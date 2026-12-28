@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Karthik P
+# SPDX-License-Identifier: MIT
+name: Release
+
+# A release is a signed tag on main. Packagist reads the tag itself; this
+# checks it and then adds the GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag, the changelog and the committed libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_ATTESTATION: "1"
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          version="$(sed -n 's/^version=//p' scripts/fetch-library.sh)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || fail "the libraries are $version, not $GITHUB_REF_NAME"
+          read -r type sha <<< "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" \
+            --jq '.object.type + " " + .object.sha')"
+          [ "$type" = tag ] || fail "the tag is not annotated"
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .verification.verified)" = true ] ||
+            fail "GitHub cannot verify the tag's signature"
+          git merge-base --is-ancestor HEAD origin/main || fail "the tag is not on main"
+          grep -q "^## \[$version\] - 20" CHANGELOG.md || fail "CHANGELOG.md has no dated $version section"
+          sh scripts/fetch-library.sh
+          git diff --exit-code --stat || fail "a committed library differs from the release"
+          untracked="$(git ls-files --others -- lib)"
+          [ -z "$untracked" ] || fail "not committed: $untracked"
+
+  test:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" 'index($0, "## [" v "] - ") == 1 {f = 1; next} /^## \[/ {f = 0} f' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "workclock for PHP $version" --notes-file notes.md
