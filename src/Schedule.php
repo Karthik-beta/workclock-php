@@ -12,7 +12,8 @@ use DateTimeInterface;
 use FFI\CData;
 
 /**
- * A schedule built from a schedule-v1 document. It is immutable.
+ * A schedule built from a schedule-v1 document. It is immutable. A call that
+ * needs more work than the C library does in one throws LimitExceeded.
  *
  * Returned instants are in UTC. Calendar dates, both arguments and results, are
  * "YYYY-MM-DD" strings ("-YYYYYY-MM-DD" before year 0), so no time zone can
@@ -48,23 +49,25 @@ final class Schedule
         }
     }
 
-    /** Working seconds from a to b, truncated toward zero. */
-    public function between(DateTimeInterface $a, DateTimeInterface $b): int
+    /** Working time from a to b, negative if b is before a. */
+    public function between(DateTimeInterface $a, DateTimeInterface $b): Duration
     {
-        return $this->call('between', ['a' => Wire::instant($a), 'b' => Wire::instant($b)], 'seconds');
+        $result = $this->call('between', ['a' => Wire::instant($a), 'b' => Wire::instant($b)]);
+
+        return new Duration($result['seconds'], $result['nanoseconds'] ?? 0);
     }
 
     /**
-     * Moves t forward by whole seconds of working time. A float throws
-     * InvalidValue: fractions of a second are not supported yet.
+     * Moves t forward by working time: whole seconds, or a Duration for
+     * fractions. A float throws InvalidValue.
      */
-    public function add(DateTimeInterface $t, int|float $seconds): DateTimeImmutable
+    public function add(DateTimeInterface $t, int|float|Duration $seconds): DateTimeImmutable
     {
         return $this->shift('add', $t, $seconds);
     }
 
     /** Like add, moving back. */
-    public function sub(DateTimeInterface $t, int|float $seconds): DateTimeImmutable
+    public function sub(DateTimeInterface $t, int|float|Duration $seconds): DateTimeImmutable
     {
         return $this->shift('sub', $t, $seconds);
     }
@@ -151,15 +154,23 @@ final class Schedule
         return ['t' => Wire::instant($t)];
     }
 
-    private function shift(string $op, DateTimeInterface $t, int|float $seconds): DateTimeImmutable
+    private function shift(string $op, DateTimeInterface $t, int|float|Duration $seconds): DateTimeImmutable
     {
-        $input = self::at($t) + ['seconds' => Wire::integer($seconds)];
+        $duration = $seconds instanceof Duration ? $seconds : new Duration($seconds);
+        $input = self::at($t) + ['seconds' => $duration->seconds];
+        if ($duration->nanoseconds !== 0) {
+            $input['nanoseconds'] = $duration->nanoseconds;
+        }
 
         return Wire::parseInstant($this->call($op, $input, 'instant'));
     }
 
-    /** @param array<string, mixed> $input */
-    private function call(string $op, array $input, string $result): mixed
+    /**
+     * The named member of the result, or the whole result.
+     *
+     * @param array<string, mixed> $input
+     */
+    private function call(string $op, array $input, ?string $member = null): mixed
     {
         if ($this->handle === null) {
             throw new \LogicException('closed schedule');
@@ -167,6 +178,8 @@ final class Schedule
         // Invalid UTF-8 is substituted so that the library rejects the value itself.
         $request = json_encode(['op' => $op, 'input' => $input], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
 
-        return Native::request($this->handle, $request)[$result];
+        $result = Native::request($this->handle, $request);
+
+        return $member === null ? $result : $result[$member];
     }
 }

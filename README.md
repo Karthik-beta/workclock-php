@@ -3,18 +3,18 @@
 PHP binding for [workclock](https://github.com/Karthik-beta/workclock),
 business-time arithmetic over working hours, breaks, holidays and time zones.
 It calls the workclock
-[C ABI](https://github.com/Karthik-beta/workclock/blob/v0.5.0/spec/contract-v1.md)
+[C ABI](https://github.com/Karthik-beta/workclock/blob/v0.6.0/spec/contract-v1.md)
 through PHP's FFI and has no other runtime dependency.
 
-**Not released yet.** The package is not on Packagist and this repository
-holds no native library, so build one from the workclock repository and point
-`WORKCLOCK_LIBRARY` at it by its absolute path:
+## Install
 
 ```sh
-git clone --branch v0.5.0 https://github.com/Karthik-beta/workclock
-cargo build --manifest-path workclock/Cargo.toml -p workclock-ffi --locked --release
-export WORKCLOCK_LIBRARY="$PWD/workclock/target/release/libworkclock_ffi.so" # .dylib on macOS, workclock_ffi.dll on Windows
+composer require karthik-beta/workclock:^0.6.0
 ```
+
+The package carries the workclock C library for each
+[platform](#platforms-and-ffi), and needs PHP's `ffi` extension. The version is
+that of the C library; see the [changelog](CHANGELOG.md).
 
 ## Example
 
@@ -25,11 +25,13 @@ $schedule = Schedule::fromJson(<<<'JSON'
     {"spec":1,"schedule":{"type":"rules","zone":"Europe/London","workdays":[
       {"start":"09:00","end":"17:00","days":["mon","tue","wed","thu","fri"]}]}}
     JSON);
-$due = $schedule->add(new DateTimeImmutable(), 4 * 3600);
+$now = new DateTimeImmutable();
+$due = $schedule->add($now, 4 * 3600);
+$left = $schedule->between($now, $due); // Workclock\Duration: seconds and nanoseconds
 ```
 
 Schedules are built from
-[schedule format v1](https://github.com/Karthik-beta/workclock/blob/v0.5.0/spec/schedule-v1.md)
+[schedule format v1](https://github.com/Karthik-beta/workclock/blob/v0.6.0/spec/schedule-v1.md)
 documents, including combined schedules. `Workclock\HolidayRules::expand`
 takes one recurring holiday group and returns its dates.
 
@@ -39,6 +41,10 @@ single year is `[2026,2026]`. The same holds for groups inside a schedule
 document. The Python and JavaScript packages' `expand` takes individual years.
 
 A `Schedule` is freed by `close()` or when its last reference goes.
+
+The C library limits the
+[work of one call](https://github.com/Karthik-beta/workclock/blob/v0.6.0/spec/contract-v1.md#requests).
+A call that needs more throws `LimitExceeded`.
 
 ## Errors
 
@@ -65,10 +71,11 @@ library that cannot be loaded throws `Workclock\Exception\LoadError`.
   (`-YYYYYY-MM-DD` before year 0). A `DateTimeInterface` is not accepted,
   because its date depends on its time zone; write the choice out, as in
   `$schedule->isBusinessDay($t->setTimezone($zone)->format('Y-m-d'))`.
-- Numeric amounts of time are in seconds, and day counts in days. Both are
-  whole numbers: a `float` throws `InvalidValue`. The pinned C library does not
-  support fractions of a second.
-- `between` returns whole seconds, truncated toward zero.
+- `between` returns a `Workclock\Duration`: whole `seconds` and the
+  `nanoseconds` left over, both negative if the end is before the start.
+  Nothing is rounded.
+- `add` and `sub` take an `int` of seconds, or a `Duration` for fractions.
+  Day counts are whole days. A `float` throws `InvalidValue`.
 - A cutoff is an `"HH:MM[:SS]"` string.
 
 ## Platforms and FFI
@@ -93,10 +100,14 @@ this package's `src/` files or set `ffi.enable=true`.
 
 ## Test
 
-The test script reads pairs of conformance stream and transcript paths. With
-`WORKCLOCK_LIBRARY` set as above:
+`scripts/fetch-library.sh` downloads the released C libraries, checks them
+against `scripts/SHA256SUMS` and puts them under `lib/`. It needs `curl` and
+`tar`. The test script reads pairs of conformance stream and transcript paths;
+the stream and its checker come from a checkout of workclock:
 
 ```sh
+sh scripts/fetch-library.sh
+git clone --branch v0.6.0 https://github.com/Karthik-beta/workclock
 composer install
 python3 workclock/tests/fixtures/conformance.py flatten build
 php tests/test.php build/workclock-conformance.jsonl build/php.jsonl
@@ -104,10 +115,25 @@ python3 workclock/tests/fixtures/conformance.py check \
   build/workclock-conformance.jsonl build/php.jsonl
 ```
 
-## Package
+## Release
 
-A release is a tag on this repository, which Packagist reads. The tagged commit
-has to contain the four libraries under `lib/<target>/`, which no commit does yet.
+A release is a signed tag on `main`, which Packagist reads.
+
+1. For a new workclock version, change `version` in `scripts/fetch-library.sh`,
+   the checksums in `scripts/SHA256SUMS` and the commit that CI checks out.
+2. Run the **Vendor libraries** workflow. It checks the release files'
+   checksums and provenance and opens a pull request with them. Merge it.
+3. Date the version's section in `CHANGELOG.md` and merge that.
+4. On `main`, `git tag -s v0.6.0 -m v0.6.0 && git push origin v0.6.0`.
+
+The **Release** workflow checks the tag's signature and the committed files,
+runs CI and creates the GitHub release.
+
+## Licence
+
+MIT, in [LICENSE](LICENSE). The C libraries also contain Rust crates and Rust's
+standard library. A release carries their notices under `lib/`:
+`LICENSE-THIRD-PARTY.txt` beside each library, and `LICENSE-RUST-STD.html`.
 
 ## Author
 
