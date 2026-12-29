@@ -134,3 +134,7 @@ runs CI and creates the GitHub release.
 MIT, in [LICENSE](LICENSE). The C libraries also contain Rust crates and Rust's
 standard library. A release carries their notices under `lib/`:
 `LICENSE-THIRD-PARTY.txt` beside each library, and `LICENSE-RUST-STD.html`.
+
+## Author
+
+Made by [Karthik Parameshwara](https://github.com/Karthik-beta) ([karthik.nz](https://karthik.nz)). [Follow on GitHub](https://github.com/Karthik-beta) for more tools like this.
